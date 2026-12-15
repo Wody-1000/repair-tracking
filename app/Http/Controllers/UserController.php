@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Quote;
 use App\Models\Ticket;
+use App\Models\TicketStatusHistory;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -67,7 +69,9 @@ class UserController extends Controller
             return back()->withErrors(['delete' => 'You cannot delete your own account.']);
         }
 
-        if ($user->assignedTickets()->exists() || Ticket::where('created_by', $user->id)->exists()) {
+        if ($user->assignedTickets()->exists() || Ticket::where('created_by', $user->id)->exists()
+            || TicketStatusHistory::where('changed_by', $user->id)->exists()
+            || Quote::where('created_by', $user->id)->orWhere('decided_by', $user->id)->exists()) {
             return back()->withErrors(['delete' => 'This user has ticket history and cannot be deleted.']);
         }
 

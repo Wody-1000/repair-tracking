@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\Customer;
 use App\Models\Part;
+use App\Models\Quote;
 use App\Models\RepairStatus;
 use App\Models\Ticket;
 use App\Models\TicketPart;
@@ -69,5 +70,13 @@ class DemoTicketSeeder extends Seeder
                 ]);
             }
         }
+
+        // A sent quote for the ticket waiting for parts (demo phone ends in 3333)
+        $waiting = Ticket::where('problem_description', 'Cracked screen')->firstOrFail();
+        $lcd = Part::where('sku', 'LCD-156-30P')->firstOrFail();
+        $quote = Quote::create(['ticket_id' => $waiting->id, 'labor_cost' => 600, 'created_by' => $desk->id]);
+        $quote->items()->create(['part_id' => $lcd->id, 'quantity' => 1, 'unit_price' => $lcd->unit_price]);
+        $quote->status = Quote::SENT;
+        $quote->save();
     }
 }

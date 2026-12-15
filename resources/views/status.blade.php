@@ -69,6 +69,45 @@
                 @endif
 </div>
 </div>
+
+<div class="card">
+    <h2>Repair quote</h2>
+    @if ($quote)
+        <p class="muted">Status: {{ ucfirst($quote->status) }}. This is an estimate.</p>
+        <table>
+            <thead><tr><th>Part</th><th class="num">Qty</th><th class="num">Subtotal</th></tr></thead>
+            <tbody>
+            @foreach ($quote->items as $item)
+                <tr><td>{{ $names[$item->id] ?? 'Part' }}</td><td class="num">{{ $item->quantity }}</td><td class="num">{{ number_format($item->subtotal(), 2) }}</td></tr>
+            @endforeach
+            </tbody>
+            <tfoot>
+                <tr><td colspan="2" class="num">Labor</td><td class="num">{{ number_format($quote->labor_cost, 2) }}</td></tr>
+                <tr><td colspan="2" class="num"><strong>Estimated total</strong></td><td class="num"><strong>₱{{ number_format($quote->total(), 2) }}</strong></td></tr>
+            </tfoot>
+        </table>
+        @if ($quote->status === 'sent')
+            <div class="actions" style="margin-top:14px">
+                @foreach (['approved' => 'Approve quote', 'declined' => 'Decline quote'] as $value => $label)
+                    <form method="POST" action="{{ route('status.quote.decide') }}" class="inline" onsubmit="return confirm('{{ $label }}? You cannot change this online afterwards.')">
+                        @csrf
+                        <input type="hidden" name="ticket" value="{{ $ticket->ticket_number }}">
+                        <input type="hidden" name="decision" value="{{ $value }}">
+                        <button class="btn {{ $value === 'declined' ? 'red' : '' }}">{{ $label }}</button>
+                    </form>
+                @endforeach
+            </div>
+        @endif
+    @else
+        <p class="muted">To see your quote, enter the phone number you gave the shop.</p>
+        <form method="POST" action="{{ route('status.quote') }}" class="actions">
+            @csrf
+            <input type="hidden" name="ticket" value="{{ $ticket->ticket_number }}">
+            <input name="phone" type="tel" inputmode="tel" maxlength="30" required placeholder="0917-123-4567" aria-label="Your phone number" style="max-width:220px">
+            <button class="btn">Show quote</button>
+        </form>
+    @endif
+</div>
     @elseif (! $searched)
 <div class="facts">
 <div><strong>Find your ticket number</strong><span class="muted">It is printed on the claim slip you received when you dropped off your device.</span></div>

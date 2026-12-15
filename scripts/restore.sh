@@ -28,7 +28,7 @@ mkdir -p "$(dirname "$LOG")"
 } > "$LOG"
 
 STATUS=0
-for T in users customers repair_statuses tickets ticket_status_histories part_categories parts ticket_parts low_stock_alerts; do
+for T in users customers repair_statuses tickets ticket_status_histories part_categories parts ticket_parts low_stock_alerts quotes quote_items; do
   A=$($PSQL -d "$SOURCE" -c "SELECT count(*) FROM $T")
   B=$($PSQL -d "$TARGET" -c "SELECT count(*) FROM $T")
   if [ "$A" = "$B" ]; then R="OK"; else R="MISMATCH"; STATUS=1; fi

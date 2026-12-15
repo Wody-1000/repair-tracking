@@ -9,12 +9,12 @@ Covers the Web Development and Database Administration group outputs in one proj
 |---|---|---|
 | Intake | Front desk, admin | Creates a repair ticket with a ticket number (example: RT-2026-0001) |
 | Repair tracker | Technician, admin | Updates status, assigns technician, records labor cost and parts used |
+| Repair quote | Admin and front desk (technician views) | Parts and labor estimate for a ticket. Draft, Sent, Approved or Declined. Does not change stock. Printable |
 | Customer status page | Public, no login | Customer enters the ticket number and sees the current status and timeline |
 | Parts inventory | Admin manages, everyone views | SKU, category, quantity, reorder level, price. Low-stock warning |
 | Auto-deduction | Database trigger | Using a part on a ticket deducts stock. Removing it returns stock |
 | Reports | Admin | Tickets per status and month, income, most used parts, low stock |
 | Users | Admin | Change roles, delete accounts |
-| Database page | Admin | Live view of the Database Administration work: connection settings, roles and privileges, keys, indexes with EXPLAIN, row-level security, function and triggers, backup and restore proof (menu: Database) |
 
 ### Roles (route protection by `EnsureRole` middleware)
 
@@ -26,7 +26,8 @@ Covers the Web Development and Database Administration group outputs in one proj
 | Update progress, add or remove parts used | yes | yes | no | no |
 | Delete tickets | yes | no | no | no |
 | Add / edit / delete parts | yes | no | no | no |
-| Reports, users, Database page | yes | no | no | no |
+| Create or edit a quote, record the customer's answer | yes | no | yes | no |
+| Reports, users | yes | no | no | no |
 
 Technicians can only work on tickets that are unassigned or assigned to themselves. This is checked in `Ticket::canBeWorkedOnBy()` and again by the database (row-level security).
 
@@ -34,15 +35,13 @@ Public self-registration is disabled. Only an authenticated admin can create sta
 
 ## Setup (Windows, macOS or Linux)
 
-Requirements: PHP 8.2 or newer (with `pdo_pgsql`), Composer, PostgreSQL 14 or newer.
+Requirements: PHP 8.4.1 or newer (with `pdo_pgsql`; the locked packages need it), Composer, PostgreSQL 14 or newer.
 
-1. Create a fresh Laravel project and apply this project's files:
+1. In the project folder, install the packages and create your settings file:
    ```
-   composer create-project laravel/laravel repair-tracking
-   bash apply-overlay.sh ../repair-tracking
-   cd ../repair-tracking
+   composer install
+   cp .env.example .env
    ```
-   (On Windows run the script from Git Bash, or copy the folders `app config database resources routes scripts` and `.env.example` into the Laravel project yourself, then delete `database/migrations/0001_01_01_*.php` and `database/factories/UserFactory.php`.)
 2. In pgAdmin or psql, create the database:
    ```
    CREATE DATABASE repair_tracking;
@@ -93,8 +92,6 @@ To run migrations again, switch `DB_USERNAME` back to `postgres`.
 | `repair_readonly` | SELECT only (own SELECT policies). No access to `users.password` | The Reports page (`pgsql_readonly` connection) |
 | `repair_backup` | Read all data (`pg_read_all_data`) and `BYPASSRLS` so pg_dump sees every row. Cannot write | `scripts/backup.sh` |
 
-The **Database** page in the app (admin menu) shows these roles and their table privileges live from PostgreSQL.
-
 ### Backup and restore
 
 ```
@@ -103,7 +100,7 @@ The **Database** page in the app (admin menu) shows these roles and their table 
 ```
 
 Environment variables (all optional): `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `BACKUP_USER`, `BACKUP_PASSWORD`, `RESTORE_USER`, `RESTORE_PASSWORD`.
-`restore.sh` creates `repair_tracking_restored`, restores the dump, then compares the row count of every table against the source and prints `RESTORE VERIFIED` only if they all match. The result is also saved to `backups/restore-verification.log`, which the **Database** page displays together with the list of backup files. This is the proof that the restore works.
+`restore.sh` creates `repair_tracking_restored`, restores the dump, then compares the row count of every table against the source and prints `RESTORE VERIFIED` only if they all match. The result is also saved to `backups/restore-verification.log`. This is the proof that the restore works.
 
 ### EXPLAIN demo
 
@@ -117,8 +114,6 @@ psql -U postgres -d repair_tracking -f database/sql/explain_demo.sql
 | Ticket list by status, newest first | `idx_tickets_status_created` |
 | Low-stock check | `idx_parts_low_stock` (partial index, `WHERE quantity <= reorder_level`) |
 | Parts used on one ticket | `idx_ticket_parts_ticket` |
-
-The **Database** page runs the same four EXPLAIN ANALYZE queries live and lists every index.
 
 ## Database design
 
@@ -137,6 +132,10 @@ erDiagram
     parts ||--o{ ticket_parts : "used in"
     part_categories ||--o{ parts : groups
     parts ||--o{ low_stock_alerts : raises
+    tickets ||--o| quotes : has
+    users ||--o{ quotes : "created_by, decided_by"
+    quotes ||--o{ quote_items : lists
+    parts ||--o{ quote_items : "quoted in"
 
     users { bigint id PK
         string email UK
@@ -175,6 +174,17 @@ erDiagram
         bigint part_id FK
         int quantity_at_alert
         boolean resolved }
+    quotes { bigint id PK
+        bigint ticket_id FK, UK
+        string status "draft, sent, approved, declined"
+        decimal labor_cost
+        bigint created_by FK
+        bigint decided_by FK }
+    quote_items { bigint id PK
+        bigint quote_id FK
+        bigint part_id FK
+        int quantity
+        decimal unit_price }
 ```
 
 ### Normalization (3NF) decisions
@@ -185,6 +195,18 @@ erDiagram
 - **Part categories are separate** from parts so the category name is not repeated on every part row.
 - **`ticket_parts` is the junction table** between tickets and parts (many-to-many). It stores `unit_price` at the time of use, on purpose: this is the historical price paid, not a copy of `parts.unit_price`. If the part price changes later, old tickets keep their correct totals.
 - **Totals are not stored.** Parts cost and total cost are calculated by the view `v_ticket_totals` and by the model, so they can never go out of sync.
+
+### Repair quote
+
+Flow: **Draft → Sent → Approved or Declined**. A sent or declined quote can be revised (back to Draft). An approved quote is locked.
+
+- **Separate from `ticket_parts`:** a quote is an estimate, `ticket_parts` is what was really used. Only the second one deducts stock.
+- **`quote_items.unit_price` is stored** so an old quote does not change when the inventory price changes. Totals are calculated, not stored.
+- **One quote per ticket** (`unique(ticket_id)`), and one row per part (`unique(quote_id, part_id)`).
+- **Approval** is recorded by staff (`decided_by`) or by the customer on the status page (`decided_by_customer`). Either way the quoted labor cost is copied to the ticket.
+- **Customer view:** on the status page, prices and the Approve and Decline buttons show only after entering the registered phone number, because ticket numbers are easy to guess. The form allows 5 tries per minute. A phone number is not a secret, so a real shop should add a one-time SMS code.
+- **Guests cannot update tables.** Their answer goes through `fn_customer_decide_quote()`, which can only change a sent quote to approved or declined.
+- **Database rules** (`database/sql/quotes_security.sql`): guests cannot see drafts; only admin and front desk can write; items can be added or removed only while the quote is a draft.
 
 ### Keys and constraints
 
@@ -215,7 +237,7 @@ The app signs in to PostgreSQL with one login (`repair_app`), so the database ca
 - The table owner bypasses RLS, so `migrate:fresh --seed` runs normally as `postgres`. RLS applies once `.env` uses `repair_app`.
 - `repair_backup` has `BYPASSRLS` and `repair_readonly` has its own SELECT policy (both in `roles.sql`).
 - `users` and `customers` are protected by privileges and by the app, not by RLS: the login form must read `users` before anyone is identified.
-- The **Database** page shows every policy and a live table of what each caller context can see and edit.
+-
 
 ## Laravel and MVC
 
@@ -237,7 +259,19 @@ Request flow example, adding a part to a ticket:
 | Authentication | `AuthController`: login and logout; admins create accounts through `UserController` (passwords are hashed by the `hashed` cast) |
 | Role checks | `EnsureRole` middleware in `app/Http/Middleware`, applied in `routes/web.php`. `SetDatabaseContext` passes the same role to PostgreSQL for RLS |
 | CRUD on core entities | Tickets and Parts. Users also have edit and delete |
-| Laravel connection settings | `.env`, `config/database.php` (`pgsql` and `pgsql_readonly`), shown on the Database page |
+| Laravel connection settings | `.env`, `config/database.php` (`pgsql` and `pgsql_readonly`) |
+
+## Tests
+
+Tests run on a separate PostgreSQL database, which they wipe.
+
+```
+CREATE DATABASE repair_tracking_test;     -- once, in pgAdmin or psql
+cp .env.testing.example .env.testing      # set your postgres password
+php artisan test
+```
+
+They cover ticket and part CRUD, stock deduction, the quote flow, the customer phone check and row-level security. The row-level security tests are skipped until `roles.sql` has been run once.
 
 ## Defense cheat sheet
 
@@ -248,7 +282,6 @@ Request flow example, adding a part to a ticket:
 - **How does row-level security know the user?** The app uses one database login, so `SetDatabaseContext` sends the Laravel user's role and id to PostgreSQL on every request (`set_config`). The policies read it. If it is missing, nothing is visible.
 - **Why are the trigger functions SECURITY DEFINER?** A technician must be able to use parts, but only an admin may edit `parts`. The trigger runs with the owner's rights, so stock can only change through the trigger.
 - **Why does the backup role have BYPASSRLS?** pg_dump refuses to run on tables with RLS unless it can see every row.
-- **Where can I show all this in the app?** Admin menu, **Database** page.
 
 ## Folder map
 

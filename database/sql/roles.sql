@@ -48,9 +48,12 @@ ALTER ROLE repair_backup BYPASSRLS;
 DO $$
 DECLARE t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['tickets', 'ticket_status_histories', 'ticket_parts', 'parts', 'low_stock_alerts'] LOOP
+    FOREACH t IN ARRAY ARRAY['tickets', 'ticket_status_histories', 'ticket_parts', 'parts', 'low_stock_alerts', 'quotes', 'quote_items'] LOOP
         EXECUTE format('DROP POLICY IF EXISTS readonly_select ON %I', t);
         EXECUTE format('CREATE POLICY readonly_select ON %I FOR SELECT TO repair_readonly USING (true)', t);
     END LOOP;
 END
 $$;
+
+-- Customers approve or decline a quote only through this function
+GRANT EXECUTE ON FUNCTION fn_customer_decide_quote(bigint, text) TO repair_app;

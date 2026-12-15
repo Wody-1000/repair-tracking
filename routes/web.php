@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\PartController;
 use App\Http\Controllers\PublicPartController;
+use App\Http\Controllers\QuoteController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\StatusController;
 use App\Http\Controllers\TicketController;
@@ -18,13 +19,17 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(SetDatabaseContext::class)->group(function () {
 
     // Public
-    Route::get('/', [StatusController::class, 'index'])->middleware('throttle:30,1')->name('status');
-    Route::get('/available-parts', [PublicPartController::class, 'index'])->middleware('throttle:60,1')->name('parts.available');
+    Route::get('/', [StatusController::class, 'index'])->middleware('throttle:30,1,status')->name('status');
+    Route::get('/available-parts', [PublicPartController::class, 'index'])->middleware('throttle:60,1,parts')->name('parts.available');
+
+    // The customer proves the ticket is theirs (registered phone number) before seeing or answering a quote
+    Route::post('/quote', [StatusController::class, 'quote'])->middleware('throttle:5,1,quote')->name('status.quote');
+    Route::post('/quote/decision', [StatusController::class, 'decide'])->middleware('throttle:5,1,decision')->name('status.quote.decide');
 
     // Guests only
     Route::middleware('guest')->group(function () {
         Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1,login');
     });
 
     // Any logged-in user
@@ -38,6 +43,11 @@ Route::middleware(SetDatabaseContext::class)->group(function () {
             Route::post('/tickets', [TicketController::class, 'store'])->name('tickets.store');
             Route::get('/tickets/{ticket}/edit', [TicketController::class, 'edit'])->whereNumber('ticket')->name('tickets.edit');
             Route::put('/tickets/{ticket}', [TicketController::class, 'update'])->whereNumber('ticket')->name('tickets.update');
+
+            Route::put('/tickets/{ticket}/quote', [QuoteController::class, 'save'])->whereNumber('ticket')->name('tickets.quote.save');
+            Route::put('/tickets/{ticket}/quote/status', [QuoteController::class, 'status'])->whereNumber('ticket')->name('tickets.quote.status');
+            Route::post('/tickets/{ticket}/quote/items', [QuoteController::class, 'addItem'])->whereNumber('ticket')->name('tickets.quote.items.store');
+            Route::delete('/tickets/{ticket}/quote/items/{item}', [QuoteController::class, 'removeItem'])->whereNumber('ticket')->whereNumber('item')->name('tickets.quote.items.destroy');
         });
 
         // Repair work: admin + technician
@@ -50,6 +60,7 @@ Route::middleware(SetDatabaseContext::class)->group(function () {
         // Everyone logged in can look
         Route::get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
         Route::get('/tickets/{ticket}', [TicketController::class, 'show'])->whereNumber('ticket')->name('tickets.show');
+        Route::get('/tickets/{ticket}/quote', [QuoteController::class, 'show'])->whereNumber('ticket')->name('tickets.quote');
         Route::get('/parts', [PartController::class, 'index'])->name('parts.index');
 
         // Admin only

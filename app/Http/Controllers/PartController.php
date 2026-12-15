@@ -62,7 +62,7 @@ class PartController extends Controller
             $part->delete();
         } catch (QueryException $e) {
             // ticket_parts.part_id is ON DELETE RESTRICT: used parts keep their history
-            return back()->withErrors(['delete' => "{$part->name} has been used on tickets and cannot be deleted."]);
+            return back()->withErrors(['delete' => "{$part->name} is used on a ticket or quote and cannot be deleted."]);
         }
 
         return redirect()->route('parts.index')->with('success', 'Part deleted.');

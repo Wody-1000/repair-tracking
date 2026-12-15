@@ -54,6 +54,10 @@ class TicketPartController extends Controller
 
         abort_unless($ticketPart->ticket_id === $ticket->id, 404);
 
+        if ($ticket->load('status')->isReleased()) {
+            return back()->withErrors(['part_id' => 'This ticket is already released. Parts can no longer be removed.']);
+        }
+
         $ticketPart->delete(); // trigger trg_restore_part_stock gives the stock back
 
         return back()->with('success', 'Part removed. Stock was returned.');

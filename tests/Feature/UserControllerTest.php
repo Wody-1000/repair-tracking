@@ -2,31 +2,14 @@
 
 namespace Tests\Feature;
 
-use App\Http\Middleware\SetDatabaseContext;
 use App\Models\User;
-use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class UserControllerTest extends TestCase
 {
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        Schema::create('users', function (Blueprint $table): void {
-            $table->id();
-            $table->string('name');
-            $table->string('email')->unique();
-            $table->string('password');
-            $table->string('role', 20)->default(User::ROLE_FRONT_DESK);
-            $table->rememberToken();
-            $table->timestamps();
-        });
-
-        $this->withoutMiddleware(SetDatabaseContext::class);
-    }
+    use RefreshDatabase;
 
     public function test_public_registration_is_not_available(): void
     {

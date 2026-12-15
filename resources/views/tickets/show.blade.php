@@ -5,6 +5,7 @@
 <div class="actions" style="justify-content:space-between;margin-bottom:12px">
     <h1 style="margin:0">{{ $ticket->ticket_number }} <span class="badge" style="font-size:14px">{{ $ticket->status->name }}</span></h1>
     <div class="actions">
+        <a class="btn sec" href="{{ route('tickets.quote', $ticket) }}">Quote</a>
         @if (auth()->user()->hasRole('admin', 'front_desk'))
             <a class="btn sec" href="{{ route('tickets.edit', $ticket) }}">Edit details</a>
         @endif
@@ -84,7 +85,7 @@
                 <td class="num">{{ number_format($tp->unit_price, 2) }}</td>
                 <td class="num">{{ number_format($tp->quantity * $tp->unit_price, 2) }}</td>
                 <td class="num">
-                    @if ($canWork)
+                    @if ($canWork && ! $ticket->isReleased())
                         <form method="POST" action="{{ route('tickets.parts.destroy', [$ticket, $tp]) }}" class="inline">
                             @csrf @method('DELETE') <button class="btn red sm">Remove</button>
                         </form>
